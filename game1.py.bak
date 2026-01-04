@@ -1,0 +1,221 @@
+import pygame
+import sys
+import os
+
+
+# Completely clean 2-player rounds script
+pygame.init()
+WIDTH, HEIGHT = 900, 600
+screen = pygame.display.set_mode((WIDTH, HEIGHT))
+pygame.display.set_caption('Rounds Example')
+clock = pygame.time.Clock()
+
+# Assets
+BASE = os.path.dirname(__file__)
+BLUE_PATH = os.path.join(BASE, 'herosprite', 'blue_person.png')
+RED_PATH = os.path.join(BASE, 'herosprite', 'red_person.png')
+SOUND_PATH = os.path.join(BASE, 'sounds', 'throw.wav')
+
+
+def load_image(path, size=None):
+    try:
+        img = pygame.image.load(path).convert_alpha()
+        if size:
+            img = pygame.transform.smoothscale(img, size)
+        return img
+    except Exception:
+        return None
+
+
+player_size = (80, 140)
+blue_img = load_image(BLUE_PATH, player_size)
+red_img = load_image(RED_PATH, player_size)
+try:
+    attack_sound = pygame.mixer.Sound(SOUND_PATH)
+except Exception:
+    attack_sound = None
+
+
+# Players
+p1 = pygame.Rect(150, HEIGHT - player_size[1] - 30, player_size[0], player_size[1])
+p2 = pygame.Rect(WIDTH - 150 - player_size[0], HEIGHT - player_size[1] - 30, player_size[0], player_size[1])
+p1_speed = 5
+p2_speed = 5
+
+p1_health = 100
+p2_health = 100
+
+# Rounds and scoring
+score1 = 0
+score2 = 0
+round_number = 1
+rounds_to_win = 3
+round_over = False
+round_winner_time = 0
+
+# Attack params
+last_attack_p1 = 0
+last_attack_p2 = 0
+attack_cooldown = 500
+attack_range = 80
+
+font = pygame.font.SysFont('arial', 24)
+big_font = pygame.font.SysFont('arial', 48)
+
+
+def draw_hp_bar(x, y, w, h, value):
+    pygame.draw.rect(screen, (100, 100, 100), (x, y, w, h))
+    inner_w = max(0, int(w * (value / 100)))
+    pygame.draw.rect(screen, (0, 200, 0), (x, y, inner_w, h))
+
+
+def draw_hud():
+    draw_hp_bar(20, 20, 240, 24, p1_health)
+    t1 = font.render(f'P1 Score: {score1}', True, (255, 255, 255))
+    screen.blit(t1, (20, 20 + 28))
+
+    draw_hp_bar(WIDTH - 20 - 240, 20, 240, 24, p2_health)
+    t2 = font.render(f'P2 Score: {score2}', True, (255, 255, 255))
+    screen.blit(t2, (WIDTH - 20 - 240, 20 + 28))
+
+    rn = font.render(f'Round: {round_number}', True, (255, 255, 0))
+    screen.blit(rn, (WIDTH // 2 - rn.get_width() // 2, 20))
+
+
+def reset_round():
+    global p1_health, p2_health, round_over
+    p1_health = 100
+    p2_health = 100
+    p1.x, p1.y = 150, HEIGHT - player_size[1] - 30
+    p2.x, p2.y = WIDTH - 150 - player_size[0], HEIGHT - player_size[1] - 30
+    round_over = False
+
+
+def reset_match():
+    global score1, score2, round_number
+    score1 = 0
+    score2 = 0
+    round_number = 1
+    reset_round()
+
+
+def draw_player(rect, img, fallback_color):
+    if img:
+        screen.blit(img, (rect.x, rect.y))
+    else:
+        pygame.draw.rect(screen, fallback_color, rect)
+
+
+def show_round_winner(text):
+    s = big_font.render(text, True, (255, 255, 255))
+    screen.blit(s, (WIDTH // 2 - s.get_width() // 2, HEIGHT // 2 - s.get_height() // 2))
+
+
+# Main loop
+running = True
+while running:
+    dt = clock.tick(60)
+    for event in pygame.event.get():
+        if event.type == pygame.QUIT:
+            running = False
+        if event.type == pygame.KEYDOWN:
+            if event.key == pygame.K_q:
+                running = False
+            if event.key == pygame.K_r:
+                reset_match()
+
+    keys = pygame.key.get_pressed()
+    # P1 controls
+    if keys[pygame.K_a] and p1.x > 0:
+        p1.x -= p1_speed
+    if keys[pygame.K_d] and p1.x < WIDTH - p1.width:
+        p1.x += p1_speed
+    if keys[pygame.K_w] and p1.y > 0:
+        p1.y -= p1_speed
+    if keys[pygame.K_s] and p1.y < HEIGHT - p1.height:
+        p1.y += p1_speed
+
+    # P2 controls
+    if keys[pygame.K_LEFT] and p2.x > 0:
+        p2.x -= p2_speed
+    if keys[pygame.K_RIGHT] and p2.x < WIDTH - p2.width:
+        p2.x += p2_speed
+    if keys[pygame.K_UP] and p2.y > 0:
+        p2.y -= p2_speed
+    if keys[pygame.K_DOWN] and p2.y < HEIGHT - p2.height:
+        p2.y += p2_speed
+
+    now = pygame.time.get_ticks()
+    # P1 attack (F)
+    if keys[pygame.K_f] and now - last_attack_p1 > attack_cooldown and not round_over:
+        if abs(p1.centerx - p2.centerx) < attack_range:
+            p2_health -= 10
+            if attack_sound:
+                attack_sound.play()
+            last_attack_p1 = now
+
+    # P2 attack (K)
+    if keys[pygame.K_k] and now - last_attack_p2 > attack_cooldown and not round_over:
+        if abs(p2.centerx - p1.centerx) < attack_range:
+            p1_health -= 10
+            if attack_sound:
+                attack_sound.play()
+            last_attack_p2 = now
+
+    # Round end
+    if not round_over:
+        if p1_health <= 0:
+            score2 += 1
+            round_over = True
+            round_winner_time = pygame.time.get_ticks()
+        elif p2_health <= 0:
+            score1 += 1
+            round_over = True
+            round_winner_time = pygame.time.get_ticks()
+
+    # Draw
+    screen.fill((20, 20, 40))
+    draw_player(p1, blue_img, (0, 120, 255))
+    draw_player(p2, red_img, (200, 50, 50))
+    draw_hud()
+
+    if round_over:
+        if score1 > score2:
+            show_round_winner('Player 1 wins the round!')
+        elif score2 > score1:
+            show_round_winner('Player 2 wins the round!')
+        else:
+            show_round_winner('Round over')
+
+        if pygame.time.get_ticks() - round_winner_time > 1200:
+            round_number += 1
+            if score1 >= rounds_to_win or score2 >= rounds_to_win:
+                winner = 'Player 1' if score1 > score2 else 'Player 2'
+                screen.fill((0, 0, 0))
+                text = big_font.render(f'{winner} wins the match!', True, (255, 255, 0))
+                screen.blit(text, (WIDTH // 2 - text.get_width() // 2, HEIGHT // 2 - text.get_height() // 2))
+                sub = font.render('Press R to restart match, Q to quit', True, (200, 200, 200))
+                screen.blit(sub, (WIDTH // 2 - sub.get_width() // 2, HEIGHT // 2 + 40))
+                pygame.display.flip()
+                waiting = True
+                while waiting:
+                    for ev in pygame.event.get():
+                        if ev.type == pygame.QUIT:
+                            waiting = False
+                            running = False
+                        if ev.type == pygame.KEYDOWN:
+                            if ev.key == pygame.K_r:
+                                reset_match()
+                                waiting = False
+                            if ev.key == pygame.K_q:
+                                waiting = False
+                                running = False
+                continue
+            else:
+                reset_round()
+
+    pygame.display.flip()
+
+pygame.quit()
+sys.exit()
+
